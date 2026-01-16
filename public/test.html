@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>一對一即時聊天</title>
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <script src="./js/function.js"></script>
+  <link rel="stylesheet" href="./style/style.css">
+</head>
+<body>
+  <div class="container">
+    <!-- 左側邊欄 -->
+    <div class="sidebar">
+      <!-- 登入區 -->
+      <div class="login-section">
+        <div id="status" class="status disconnected">未連接</div>
+        <input id="username" placeholder="輸入暱稱" />
+        <button onclick="login()">登入</button>
+      </div>
+
+      <!-- 線上用戶列表 -->
+      <div class="online-users">
+        <h3>線上用戶</h3>
+        <ul id="userList" class="user-list"></ul>
+      </div>
+    </div>
+
+    <!-- 右側聊天區 -->
+    <div class="main">
+      <div class="chat-header">
+        <h2>聊天室 - <span id="currentChat">選擇用戶聊天</span></h2>
+      </div>
+
+      <div id="messages" class="messages"></div>
+
+      <div class="input-section">
+        <input id="messageInput" placeholder="輸入訊息" disabled />
+        <button id="sendBtn" onclick="sendMessage()" disabled>發送</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const socket = io('http://localhost:3000');
+    let currentUsername = null;
+    let selectedUser = null;
+
+    // 🔑 關鍵：每一對用戶的聊天記錄都分別儲存
+    // 格式: { 'Alice-Bob': [...messages], 'Alice-Charlie': [...messages] }
+    const chatHistory = {};
+
+    // ============ Socket 事件 ============
+    
+    // 連接成功
+    socket.on('connect', () => {
+      console.log('✅ Socket 已連接:', socket.id);
+    });
+
+    // 登入成功
+    socket.on('register_success', (data) => {
+      currentUsername = data.username;
+      updateStatus(true);
+      addSystemMessage(`👋 歡迎 ${data.username}，登入成功！`);
+      console.log('✅', data.message);
+      document.getElementById('username').value = '';
+      document.getElementById('username').disabled = true;
+      document.querySelector('.login-section button').disabled = true;
+      
+      // 拉取線上用戶列表
+      socket.emit('get_online_users');
+    });
+
+    // 登入失敗
+    socket.on('register_error', (message) => {
+      addErrorMessage(`❌ 登入失敗: ${message}`);
+      console.log('❌', message);
+    });
+
+    // 收到線上用戶列表
+    socket.on('online_users', (users) => {
+      updateUserList(users);
+    });
+
+    // 有新用戶上線
+    socket.on('user_online', (data) => {
+      addSystemMessage(`✅ ${data.username} 已上線`);
+      updateUserList(data.onlineUsers);
+    });
+
+    // 有用戶離線
+    socket.on('user_offline', (data) => {
+      addSystemMessage(`❌ ${data.username} 已離線`);
+      updateUserList(data.onlineUsers);
+      if (selectedUser === data.username) {
+        selectedUser = null;
+        document.getElementById('currentChat').textContent = '選擇用戶聊天';
+        document.getElementById('messageInput').disabled = true;
+        document.getElementById('sendBtn').disabled = true;
+      }
+    });
+
+    // 收到私訊
+    socket.on('private_message', (data) => {
+      const messageText = `${data.from}: ${data.message}`;
+      addReceivedMessage(data.from, data.message);
+      console.log('💬 收到訊息:', messageText);
+    });
+
+    // 訊息發送成功
+    socket.on('message_sent', (data) => {
+      addSentMessage(data.message, data.timestamp);
+    });
+
+    // 訊息發送失敗
+    socket.on('message_failed', (data) => {
+      addErrorMessage(`❌ 發送失敗: ${data.error}`);
+      console.log('❌', data);
+    });
+
+    // 連接斷開
+    socket.on('disconnect', () => {
+      console.log('❌ Socket 已斷開');
+      updateStatus(false);
+      addSystemMessage('❌ 連接已斷開，請重新登入');
+    });    
+
+    // Enter 發送訊息
+    document.getElementById('messageInput').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        sendMessage();
+      }
+    });
+  </script>
+</body>
+</html>
